@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Code Atlas — Visualizador</title>
+<!-- Graphology + Sigma.js v2 servidos localmente pelo servidor Python -->
+<script src="/static/graphology.umd.min.js"></script>
+<script src="/static/sigma.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117; --surface: #1a1d2e; --surface2: #242740;
+    --border: #2d3154; --text: #e2e8f0; --muted: #8892b0;
+    --accent: #7c6af7; --accent2: #56cfb2;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Header ── */
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 16px; height: 52px; display: flex; align-items: center; gap: 16px; flex-shrink: 0; z-index: 10; }
+  .logo { font-weight: 700; font-size: 18px; color: var(--accent); letter-spacing: -0.5px; white-space: nowrap; }
+  .logo span { color: var(--accent2); }
+  #search { flex: 1; max-width: 380px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; color: var(--text); font-size: 14px; outline: none; transition: border-color .2s; }
+  #search:focus { border-color: var(--accent); }
+  .search-results { position: absolute; top: 52px; left: 0; right: 0; max-height: 280px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-top: none; z-index: 100; display: none; }
+  .search-result-item { padding: 8px 14px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .search-result-item:hover { background: var(--surface2); }
+  .header-stats { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+  .stat-pill { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; white-space: nowrap; }
+  .loading-badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; color: var(--muted); font-size: 11px; display: none; }
+  .loading-badge.visible { display: inline-block; }
+
+  /* ── Layout ── */
+  .workspace { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── Sidebar ── */
+  aside { width: 220px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; }
+  .sidebar-section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .sidebar-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px; }
+  .filter-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; cursor: pointer; user-select: none; font-size: 12px; }
+  .filter-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .filter-label { flex: 1; }
+  .filter-count { font-size: 10px; color: var(--muted); }
+  .filter-row input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
+  .layout-btn { width: 100%; text-align: left; background: var(--surface2); border: 1px solid var(--border); border-radius: 5px; padding: 5px 9px; color: var(--text); font-size: 12px; cursor: pointer; margin-bottom: 4px; transition: border-color .2s; }
+  .layout-btn:hover, .layout-btn.active { border-color: var(--accent); color: var(--accent); }
+  .zoom-row { display: flex; gap: 5px; margin-top: 4px; }
+  .zoom-btn { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 5px; padding: 5px; color: var(--text); cursor: pointer; font-size: 13px; }
+  .zoom-btn:hover { border-color: var(--accent); }
+
+  /* ── Graph canvas ── */
+  #graph { flex: 1; background: var(--bg); position: relative; min-width: 0; }
+  #cy { width: 100%; height: 100%; }
+  .loading-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg); gap: 12px; color: var(--muted); font-size: 14px; z-index: 5; }
+  .spinner { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Detail panel ── */
+  #detail { width: 280px; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; transition: width .2s; }
+  #detail.collapsed { width: 0; overflow: hidden; }
+  .detail-header { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 8px; }
+  .detail-type-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.5px; flex-shrink: 0; margin-top: 2px; }
+  .detail-name { font-size: 14px; font-weight: 600; word-break: break-all; }
+  .detail-close { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 17px; flex-shrink: 0; }
+  .detail-close:hover { color: var(--text); }
+  .detail-body { padding: 12px 14px; flex: 1; }
+  .detail-row { margin-bottom: 10px; }
+  .detail-row-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 3px; }
+  .detail-row-value { font-size: 12px; word-break: break-all; }
+  .tag-chip { display: inline-block; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 10px; margin: 2px 2px 2px 0; color: var(--accent2); }
+  .sig-box { background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 7px 9px; font-family: monospace; font-size: 11px; word-break: break-all; color: #a8d8ea; }
+  .neighbor-item { font-size: 11px; padding: 3px 0; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; align-items: center; gap: 5px; }
+  .neighbor-item:hover { color: var(--accent); }
+  .neighbor-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .edge-type-label { font-size: 10px; color: var(--muted); }
+  .empty-detail { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--muted); font-size: 12px; text-align: center; padding: 20px; gap: 6px; }
+  .empty-icon { font-size: 32px; opacity: 0.35; }
+
+  /* ── Chain view ── */
+  .chain-section { margin-bottom: 10px; border-left: 2px solid var(--border); padding-left: 9px; }
+  .chain-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 4px; }
+  .chain-node { display: flex; align-items: center; gap: 5px; padding: 3px 5px; border-radius: 4px; cursor: pointer; font-size: 11px; margin-bottom: 2px; transition: background .12s; }
+  .chain-node:hover { background: var(--surface2); }
+  .chain-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .chain-arrow { font-size: 12px; flex-shrink: 0; color: var(--muted); }
+  .chain-label { flex: 1; word-break: break-all; }
+  .chain-file { font-size: 10px; color: var(--muted); flex-shrink: 0; font-family: monospace; }
+  .chain-field { font-style: italic; }
+
+  /* ── Tooltip ── */
+  #tooltip { position: fixed; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 7px 11px; font-size: 11px; pointer-events: none; z-index: 1000; max-width: 220px; display: none; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+  #tooltip .tt-type { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  #tooltip .tt-name { font-weight: 600; margin: 2px 0; }
+  #tooltip .tt-extra { color: var(--muted); font-size: 10px; }
+
+  /* ── Expand button in detail ── */
+  .expand-btn { margin-top: 6px; width: 100%; background: var(--surface2); border: 1px solid var(--accent); border-radius: 5px; color: var(--accent); font-size: 11px; padding: 5px; cursor: pointer; transition: background .15s; }
+  .expand-btn:hover { background: rgba(124,106,247,0.12); }
+
+  /* ── Force layout progress ── */
+  .force-progress { height: 3px; background: var(--surface2); border-radius: 2px; margin: 4px 0 6px; overflow: hidden; }
+  .force-progress-bar { height: 100%; background: var(--accent); transition: width .15s linear; }
+
+  /* ── Spacing slider ── */
+  .spacing-row { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+  .spacing-row input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .spacing-val { font-size: 10px; color: var(--muted); min-width: 30px; text-align: right; }
+
+  /* ── Group toggles (módulos/clusters) ── */
+  .group-scroll { max-height: 132px; overflow-y: auto; padding-right: 2px; }
+  .group-actions { display: flex; gap: 6px; margin-bottom: 4px; }
+  .group-actions button { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-size: 10px; padding: 3px; cursor: pointer; }
+  .group-actions button:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ── Context menu ── */
+  #ctxMenu { position: fixed; z-index: 1200; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 4px; min-width: 168px; box-shadow: 0 6px 24px rgba(0,0,0,.5); display: none; }
+  #ctxMenu .ctx-item { display: flex; align-items: center; gap: 8px; padding: 6px 9px; font-size: 12px; border-radius: 5px; cursor: pointer; color: var(--text); }
+  #ctxMenu .ctx-item:hover { background: rgba(124,106,247,0.16); color: var(--accent); }
+  #ctxMenu .ctx-sep { height: 1px; background: var(--border); margin: 3px 2px; }
+  #ctxMenu .ctx-head { font-size: 10px; color: var(--muted); padding: 4px 9px 2px; text-transform: uppercase; letter-spacing: .5px; word-break: break-all; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Code<span>Atlas</span></div>
+  <div style="position:relative;flex:1;max-width:380px;">
+    <input id="search" type="text" placeholder="Buscar nós... (nome, tipo, tag)" autocomplete="off"/>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+  <div class="header-stats" id="headerStats">
+    <span class="stat-pill" id="statNodes">— nós</span>
+    <span class="stat-pill" id="statEdges">— arestas</span>
+    <span class="stat-pill" id="statProject">—</span>
+    <a href="/api/docs" target="_blank" class="stat-pill" style="color:#7c6af7;text-decoration:none;cursor:pointer" title="Ver documentação">&#128196; Docs</a>
+    <a href="/api/report" target="_blank" class="stat-pill" style="color:#E74C3C;text-decoration:none;cursor:pointer" title="Relatório de qualidade de código">&#128269; Quality</a>
+    <span class="stat-pill" id="rescanBtn" onclick="rescan()" style="color:#2ecc71;cursor:pointer;user-select:none" title="Re-escanear o projeto e regenerar grafo, métricas e digest do Claude Code">&#8635; Re-scan</span>
+    <span class="loading-badge" id="loadingBadge">&#8635; carregando índice...</span>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Filtros por tipo</div>
+      <div id="filters"></div>
+      <label class="filter-row" style="margin-top:6px">
+        <input type="checkbox" id="hideTestsChk" onchange="toggleHideTests(this.checked)"/>
+        <span class="filter-dot" style="background:#E74C3C"></span>
+        <span class="filter-label">Ocultar testes</span>
+        <span class="filter-count" id="testCount">0</span>
+      </label>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Módulos</div>
+      <div class="group-actions">
+        <button onclick="setAllModules(true)">Todos</button>
+        <button onclick="setAllModules(false)">Nenhum</button>
+      </div>
+      <div class="group-scroll" id="moduleFilters"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Clusters</div>
+      <div class="group-actions">
+        <button onclick="setAllClusters(true)">Todos</button>
+        <button onclick="setAllClusters(false)">Nenhum</button>
+      </div>
+      <div class="group-scroll" id="clusterFilters"><span style="font-size:10px;color:var(--muted)">carregando...</span></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Layout</div>
+      <div class="spacing-row">
+        <span style="font-size:10px;color:var(--muted)">Espaço</span>
+        <input type="range" id="spacingSlider" min="0.6" max="4" step="0.1" value="1.8" oninput="onSpacingChange(this.value)"/>
+        <span class="spacing-val" id="spacingVal">1.8×</span>
+      </div>
+      <button class="layout-btn active" data-layout="radial" onclick="switchLayout('radial')">&#9673; Radial</button>
+      <button class="layout-btn" data-layout="force" onclick="switchLayout('force')">&#9889; For&#231;a</button>
+      <button class="layout-btn" data-layout="circular" onclick="switchLayout('circular')">&#9711; Circular</button>
+      <button class="layout-btn" data-layout="grid" onclick="switchLayout('grid')">&#8862; Grade</button>
+      <button class="layout-btn" data-layout="bfs" onclick="switchLayout('bfs')">&#9654; BFS</button>
+      <button class="layout-btn" data-layout="hierarchical" onclick="switchLayout('hierarchical')">&#8801; Hierarq.</button>
+      <div id="forceControls" style="display:none;margin-top:4px">
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:3px">
+          <span id="forceIterLabel">0 / 200</span>
+          <span id="forceStatusLabel">pronto</span>
+        </div>
+        <div class="force-progress"><div class="force-progress-bar" id="forceProgressBar"></div></div>
+        <button class="layout-btn" id="forceToggleBtn" onclick="toggleForce()">&#9646;&#9646; Pausar</button>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">Navegacao</div>
+      <div class="zoom-row">
+        <button class="zoom-btn" onclick="zoomIn()">+</button>
+        <button class="zoom-btn" onclick="fitAll()">Fit</button>
+        <button class="zoom-btn" onclick="zoomOut()">-</button>
+      </div>
+    </div>
+    <div class="sidebar-section" style="font-size:11px;color:var(--muted);line-height:1.6">
+      <div class="sidebar-title">Dicas</div>
+      Scroll: zoom · Arrastar fundo: pan<br>
+      Arrastar nó: reposicionar (fixa) · Botão direito: menu<br>
+      Clique: detalhes · Duplo-clique: expandir vizinhos<br>
+      <span style="color:var(--accent2)">Radial</span>: hierarquia pré-computada<br>
+      <span style="color:var(--accent2)">For&#231;a</span>: clusters naturais animados<br>
+      <span style="color:var(--accent2)">Circular</span>: agrupado por módulo<br>
+      <span style="color:var(--accent2)">Grade</span>: colunas por tipo<br>
+      <span style="color:var(--accent2)">BFS</span>: árvore a partir da raiz<br>
+      <span style="color:var(--accent2)">Hierarq.</span>: camadas por tipo<br>
+      Variáveis/imports no índice completo
+    </div>
+  </aside>
+
+  <div id="graph">
+    <div class="loading-overlay" id="loading">
+      <div class="spinner"></div>
+      <span id="loadingMsg">Carregando...</span>
+    </div>
+    <div id="sigma-container" style="width:100%;height:100%;"></div>
+  </div>
+
+  <div id="detail" class="collapsed">
+    <div class="empty-detail" id="detailEmpty">
+      <div class="empty-icon">&#128270;</div>
+      <div>Clique em um nó para ver detalhes</div>
+    </div>
+    <div id="detailContent" style="display:none;flex-direction:column;height:100%;">
+      <div class="detail-header">
+        <div>
+          <div class="detail-name" id="detailName"></div>
+          <div style="margin-top:3px"><span class="detail-type-badge" id="detailBadge"></span></div>
+        </div>
+        <button class="detail-close" onclick="closeDetail()">&#x2715;</button>
+      </div>
+      <div class="detail-body" id="detailBody"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip">
+  <div class="tt-type" id="ttType"></div>
+  <div class="tt-name" id="ttName"></div>
+  <div class="tt-extra" id="ttExtra"></div>
+</div>
+
+<div id="ctxMenu">
+  <div class="ctx-head" id="ctxHead"></div>
+  <div class="ctx-item" onclick="ctxAction('expand')">&#10753; Expandir vizinhança</div>
+  <div class="ctx-item" onclick="ctxAction('isolate')">&#9678; Isolar / focar</div>
+  <div class="ctx-item" onclick="ctxAction('hide')">&#128683; Ocultar nó</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('unpin')">&#128204; Soltar (despinar)</div>
+  <div class="ctx-item" onclick="ctxAction('openfile')">&#128193; Abrir arquivo</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxAction('reset')">&#8635; Mostrar tudo de novo</div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════════════════
+// Code Atlas — Sigma.js + Graphology frontend
+// Arquitetura "grafo como mapa": WebGL, viewport culling nativo, LOD por zoom
+// ════════════════════════════════════════════════════════════════════════════
+
+// ── Captura erros JS e exibe na UI ────────────────────────────────────────────
+window.onerror = function(msg, src, line, col, err) {
+  const el = document.getElementById('loading');
+  if (el) el.innerHTML =
+    '<div style="color:#E74C3C;font-size:13px;padding:24px;max-width:460px;line-height:1.7">' +
+    '<b style="font-size:15px">&#9888; Erro JavaScript</b><br><br>' +
+    '<code style="background:#0f1117;padding:6px 10px;border-radius:4px;display:block;word-break:break-all">' +
+    msg + '</code>' +
+    (src ? '<br><span style="color:#8892b0;font-size:11px">' + src + ':' + line + '</span>' : '') +
+    '</div>';
+  return false;
+};
+
+// ── Re-scan: re-executa o pipeline no servidor e recarrega a página ──────────
+async function rescan() {
+  const btn = document.getElementById('rescanBtn');
+  if (btn && btn.dataset.busy === '1') return;
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.style.opacity = '0.6';
+    btn.style.cursor = 'wait';
+    btn.innerHTML = '&#8635; re-escaneando...';
+  }
+  try {
+    const resp = await fetch('/api/rescan', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok || data.status !== 'ok') {
+      throw new Error(data.detail || data.error || ('HTTP ' + resp.status));
+    }
+    if (btn) btn.innerHTML = '&#10003; pronto — recarregando...';
+    // Recarrega para refletir grafo/métricas/digest regenerados.
+    setTimeout(() => window.location.reload(), 600);
+  } catch (err) {
+    if (btn) {
+      btn.dataset.busy = '0';
+      btn.style.opacity = '1';
+      btn.style.cursor = 'pointer';
+      btn.innerHTML = '&#8635; Re-scan';
+    }
+    alert('Falha no re-scan: ' + err.message);
+  }
+}
+
+// ── Paleta de cores por tipo de nó ───────────────────────────────────────────
+const TYPE_COLORS = {
+  project:'#2C3E50', file:'#3498DB', class:'#E67E22', endpoint:'#E74C3C',
+  method:'#27AE60', variable:'#7F8C8D', import:'#95A5A6', contract:'#9B59B6',
+  note:'#F39C12', concept:'#1ABC9C', module:'#2980B9', function:'#16A085',
+  test:'#8E44AD', decision:'#D35400', cluster:'#7c6af7',
+};
+
+// Cores de arestas por tipo
+const EDGE_COLORS = {
+  calls:'#27AE60', depends_on:'#E67E22', defines:'#7c6af7',
+  imports:'#3498DB', contains:'#2d3154',
+};
+
+// ── Estado global ─────────────────────────────────────────────────────────────
+let renderer = null;          // Sigma renderer (WebGL)
+let graph = null;             // Graphology graph (estrutura de dados)
+let posMap = {};              // node_id → {x, y} pré-computados
+let activeFilters = new Set();
+let selectedNode = null;      // ID do nó selecionado
+let selectedNeighbors = new Set();
+let _fullIdx = null;          // índice completo (background)
+let _ovIdx = null;            // índice do overview (imediato)
+let _clusters = null;         // dados de clustering (background)
+
+// ── Espaçamento / grupos / interação ──────────────────────────────────────────
+let layoutScale    = 1.8;     // multiplicador global de espaçamento entre nós
+let hideTests      = false;   // oculta nós de teste
+let hiddenModules  = new Set(); // módulos (diretórios) desligados
+let hiddenClusters = new Set(); // ids de cluster desligados
+let hiddenNodes    = new Set(); // nós ocultos individualmente (menu de contexto)
+let isolatedSet    = null;     // se != null, só estes nós ficam visíveis (foco)
+let nodeCluster    = {};       // node_id → cluster_id (filiação completa)
+let pinnedNodes    = new Set(); // nós fixados por arraste (não movem em troca de layout)
+let _ctxNode       = null;     // nó alvo do menu de contexto
+
+// LOD thresholds
+const LOD_CLUSTER_RATIO  = 4.5;   // ratio > this → mostrar supernós de cluster
+const LOD_EDGE_HIDE_RATIO = 2.5;  // ratio > this → esconder arestas
+const LOD_LABEL_RATIO    = 1.8;   // ratio > this → esconder labels
+let _currentLOD = 'overview';     // 'clusters' | 'overview'
+
+// Layout state
+let _currentLayout   = 'radial';  // 'radial' | 'force' | 'circular' | 'grid'
+let _forceNodes      = [];        // [{id, x, y, fx, fy}] — estado do force layout
+let _forceNodeMap    = {};        // id → referência ao objeto em _forceNodes
+let _forceEdges      = [];        // [{src, tgt}] — arestas do force layout
+let _forceRunning    = false;
+let _forceIter       = 0;
+let _forceFrame      = null;
+let _forceStepFn     = null;      // referência ao step fn para poder retomar
+let _savedPositions  = {};        // snapshot de posições antes de LOD switch
+let _forcePausedByLOD = false;    // true se force foi pausado pelo switch de LOD
+const FORCE_MAX_ITER = 200;
+const FORCE_AREA     = 800;       // área virtual Fruchterman-Reingold
+
+// ── Preflight WebGL (detecta contexto nulo/esgotado antes do Sigma) ──────────
+function _webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl') ||
+               c.getContext('experimental-webgl');
+    if (!gl) return false;
+    // Libera imediatamente o contexto de teste para não consumir um slot.
+    const lose = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+    if (lose) try { lose.loseContext(); } catch {}
+    return true;
+  } catch (e) { return false; }
+}
+
+// ── Heurística de teste + módulo ──────────────────────────────────────────────
+const _TEST_RE = /(^|\/)tests?\/|(^|\/)test_[^\/]*$|_test\.[^.\/]+$/i;
+function _isTest(d) {
+  if (!d) return false;
+  if (d.is_test === true) return true;                 // flag estrutural do scan
+  const fp = (d.file_path || '').replace(/\\/g, '/');
+  if (_TEST_RE.test(fp)) return true;
+  return (d.label || '').startsWith('test_');
+}
+// Módulo = primeiro diretório significativo do caminho (pula wrappers comuns).
+const _MODULE_WRAPPERS = new Set(['src', 'backend', 'app', 'lib', '.']);
+function _moduleOf(filePath) {
+  const fp = (filePath || '').replace(/\\/g, '/');
+  const parts = fp.split('/').filter(Boolean);
+  if (parts.length <= 1) return '(raiz)';
+  let i = 0;
+  while (i < parts.length - 1 && _MODULE_WRAPPERS.has(parts[i].toLowerCase())) i++;
+  return parts[i] || '(raiz)';
+}
+
+// ── Helpers de acesso ao índice ──────────────────────────────────────────────
+function _node(id) { return (_fullIdx || _ovIdx)?.nodes[id] || null; }
+function _from(id) { return (_fullIdx || _ovIdx)?.edgesFrom[id] || []; }
+function _to(id)   { return (_fullIdx || _ovIdx)?.edgesTo[id] || []; }
+
+function _buildIndex(data) {
+  const idx = { nodes: {}, edgesFrom: {}, edgesTo: {} };
+  data.elements.nodes.forEach(n => { idx.nodes[n.data.id] = n.data; });
+  data.elements.edges.forEach(e => {
+    // d.type is exported directly; regex on id is fallback for old data
+    if (!e.data.type) {
+      const m = e.data.id && e.data.id.match(/--(\w+)-->/);
+      if (m) e.data.type = m[1];
+    }
+    const {source: src, target: tgt} = e.data;
+    (idx.edgesFrom[src] = idx.edgesFrom[src] || []).push(e.data);
+    (idx.edgesTo[tgt]   = idx.edgesTo[tgt]   || []).push(e.data);
+  });
+  return idx;
+}
+
+// ── Boot: carrega overview + positions em paralelo ────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  // Verifica se as libs carregaram antes de qualquer coisa
+  if (typeof graphology === 'undefined' || typeof Sigma === 'undefined') {
+    document.getElementById('loading').innerHTML =
+      '<div style="color:#E74C3C;font-size:13px;padding:24px;max-width:460px;line-height:1.8">' +
+      '<b style="font-size:15px">&#9888; Bibliotecas não carregaram</b><br><br>' +
+      'graphology: <b>' + (typeof graphology !== 'undefined' ? 'OK' : 'NÃO CARREGOU') + '</b><br>' +
+      'Sigma: <b>' + (typeof Sigma !== 'undefined' ? 'OK' : 'NÃO CARREGOU') + '</b><br><br>' +
+      '<span style="color:#8892b0;font-size:11px">Verifique o console do browser (F12) para detalhes.</span>' +
+      '</div>';
+    return;
+  }
+  document.getElementById('loadingMsg').textContent = 'Carregando grafo...';
+
+  Promise.all([
+    fetch('/api/graph?level=overview').then(r => r.json()),
+    fetch('/api/positions').then(r => r.json()).catch(() => null),
+  ]).then(([overview, positions]) => {
+    posMap = positions || {};
+    _ovIdx = _buildIndex(overview);
+
+    initFilters(overview);
+    initModuleFilters(overview);
+    initGraph(overview);
+    updateStats(overview);
+
+    // Background: índice completo (não adicionado ao Sigma — só para detalhes)
+    document.getElementById('loadingBadge').classList.add('visible');
+    Promise.all([
+      fetch('/api/graph').then(r => r.json()),
+      fetch('/api/clusters').then(r => r.json()).catch(() => null),
+    ]).then(([full, clusters]) => {
+      _fullIdx = _buildIndex(full);
+      _clusters = clusters;
+      initClusterFilters(clusters);
+      document.getElementById('loadingBadge').classList.remove('visible');
+      document.getElementById('statNodes').textContent = full.elements.nodes.length + ' nós total';
+      document.getElementById('statEdges').textContent = full.elements.edges.length + ' arestas';
+      if (renderer) renderer.refresh();  // re-render para usar fullIdx nos reducers
+    }).catch(() => { document.getElementById('loadingBadge').classList.remove('visible'); });
+  }).catch(e => {
+    document.getElementById('loading').innerHTML =
+      '<div style="color:#E74C3C;font-size:13px;padding:24px;max-width:460px;line-height:1.7">' +
+      '<b style="font-size:15px">&#9888; Não foi possível renderizar o grafo</b><br><br>' +
+      (e && e.message ? e.message : e) +
+      '<br><br><button onclick="location.reload()" style="background:#7c6af7;border:none;' +
+      'color:#fff;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px">&#8635; Recarregar</button>' +
+      '</div>';
+  });
+});
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function updateStats(data) {
+  document.getElementById('statNodes').textContent = data.elements.nodes.length + ' nós';
+  document.getElementById('statEdges').textContent = data.elements.edges.length + ' arestas';
+  document.getElementById('statProject').textContent = data.name || 'Projeto';
+}
+
+// ── Filtros ───────────────────────────────────────────────────────────────────
+function initFilters(data) {
+  const counts = {};
+  data.elements.nodes.forEach(n => { const t = n.data.type || 'unknown'; counts[t] = (counts[t]||0)+1; });
+  const order = ['project','file','class','endpoint','method','function','module','contract','note','concept'];
+  const sorted = [...Object.entries(counts)].sort((a,b) => {
+    return (order.indexOf(a[0])===(-1)?99:order.indexOf(a[0])) - (order.indexOf(b[0])===(-1)?99:order.indexOf(b[0]));
+  });
+  const container = document.getElementById('filters');
+  sorted.forEach(([type, count]) => {
+    activeFilters.add(type);
+    const color = TYPE_COLORS[type] || '#888';
+    const row = document.createElement('label');
+    row.className = 'filter-row';
+    row.innerHTML = `<input type="checkbox" checked data-type="${type}" onchange="toggleFilter('${type}',this.checked)"/>
+      <span class="filter-dot" style="background:${color}"></span>
+      <span class="filter-label">${type}</span>
+      <span class="filter-count">${count}</span>`;
+    container.appendChild(row);
+  });
+}
+
+function toggleFilter(type, checked) {
+  if (checked) activeFilters.add(type);
+  else activeFilters.delete(type);
+  renderer && renderer.refresh();
+}
+
+// ── Visibilidade combinada (tipo + testes + módulo + cluster + oculto + foco) ──
+function _isNodeHidden(node, data) {
+  if (isolatedSet && !isolatedSet.has(node)) return true;
+  if (hiddenNodes.has(node)) return true;
+  if (!activeFilters.has(data.nodeType)) return true;
+  if (hideTests && data.isTest) return true;
+  if (data.module && hiddenModules.has(data.module)) return true;
+  const cl = nodeCluster[node];
+  if (cl && hiddenClusters.has(cl)) return true;
+  return false;
+}
+
+function toggleHideTests(checked) {
+  hideTests = checked;
+  renderer && renderer.refresh();
+}
+
+// ── Filtros por módulo (diretório) ────────────────────────────────────────────
+function initModuleFilters(data) {
+  const counts = {};
+  data.elements.nodes.forEach(n => {
+    const m = _moduleOf(n.data.file_path);
+    counts[m] = (counts[m] || 0) + 1;
+  });
+  let nTest = 0;
+  data.elements.nodes.forEach(n => { if (_isTest(n.data)) nTest++; });
+  const tc = document.getElementById('testCount');
+  if (tc) tc.textContent = nTest;
+
+  const sorted = [...Object.entries(counts)].sort((a, b) => b[1] - a[1]);
+  const container = document.getElementById('moduleFilters');
+  container.innerHTML = '';
+  sorted.forEach(([mod, count]) => {
+    const row = document.createElement('label');
+    row.className = 'filter-row';
+    const safe = mod.replace(/"/g, '&quot;');
+    row.innerHTML = `<input type="checkbox" checked data-mod="${safe}" onchange="toggleModule(this.dataset.mod, this.checked)"/>
+      <span class="filter-label">${mod}</span>
+      <span class="filter-count">${count}</span>`;
+    container.appendChild(row);
+  });
+}
+
+function toggleModule(mod, checked) {
+  if (checked) hiddenModules.delete(mod);
+  else hiddenModules.add(mod);
+  renderer && renderer.refresh();
+}
+
+function setAllModules(on) {
+  hiddenModules.clear();
+  document.querySelectorAll('#moduleFilters input[type=checkbox]').forEach(cb => {
+    cb.checked = on;
+    if (!on) hiddenModules.add(cb.dataset.mod);
+  });
+  renderer && renderer.refresh();
+}
+
+// ── Filtros por cluster (Louvain) ─────────────────────────────────────────────
+function initClusterFilters(clusters) {
+  nodeCluster = {};
+  const container = document.getElementById('clusterFilters');
+  if (!clusters || !clusters.clusters || !clusters.clusters.length) {
+    container.innerHTML = '<span style="font-size:10px;color:var(--muted)">sem clusters</span>';
+    return;
+  }
+  clusters.clusters.forEach(c => {
+    (c.members || c.nodes || []).forEach(id => { nodeCluster[id] = c.id; });
+  });
+  container.innerHTML = '';
+  clusters.clusters.forEach(c => {
+    const row = document.createElement('label');
+    row.className = 'filter-row';
+    row.innerHTML = `<input type="checkbox" checked data-cl="${c.id}" onchange="toggleCluster(this.dataset.cl, this.checked)"/>
+      <span class="filter-dot" style="background:${c.color || '#7c6af7'}"></span>
+      <span class="filter-label">${c.label || c.id}</span>
+      <span class="filter-count">${c.count || ''}</span>`;
+    container.appendChild(row);
+  });
+}
+
+function toggleCluster(id, checked) {
+  if (checked) hiddenClusters.delete(id);
+  else hiddenClusters.add(id);
+  renderer && renderer.refresh();
+}
+
+function setAllClusters(on) {
+  hiddenClusters.clear();
+  document.querySelectorAll('#clusterFilters input[type=checkbox]').forEach(cb => {
+    cb.checked = on;
+    if (!on) hiddenClusters.add(cb.dataset.cl);
+  });
+  renderer && renderer.refresh();
+}
+
+// ── Menu de contexto (botão direito sobre um nó) ──────────────────────────────
+function _showCtxMenu(x, y, node) {
+  _ctxNode = node;
+  const menu = document.getElementById('ctxMenu');
+  const d = graph ? graph.getNodeAttributes(node) : {};
+  document.getElementById('ctxHead').textContent = (d.label || node).substring(0, 40);
+  menu.style.display = 'block';
+  // Mantém o menu dentro da viewport
+  const w = menu.offsetWidth || 170, h = menu.offsetHeight || 200;
+  menu.style.left = Math.min(x, window.innerWidth  - w - 6) + 'px';
+  menu.style.top  = Math.min(y, window.innerHeight - h - 6) + 'px';
+}
+
+function _hideCtxMenu() {
+  const menu = document.getElementById('ctxMenu');
+  if (menu) menu.style.display = 'none';
+}
+
+function ctxAction(action) {
+  const node = _ctxNode;
+  _hideCtxMenu();
+  if (!node || !graph) return;
+  const d = graph.getNodeAttributes(node);
+  switch (action) {
+    case 'expand':
+      expandNeighborhood(node);
+      break;
+    case 'isolate':
+      isolatedSet = new Set([node, ...graph.neighbors(node)]);
+      renderer && renderer.refresh();
+      break;
+    case 'hide':
+      hiddenNodes.add(node);
+      renderer && renderer.refresh();
+      break;
+    case 'unpin':
+      pinnedNodes.delete(node);
+      break;
+    case 'openfile':
+      if (d.filePath) {
+        fetch('/api/open-file?path=' + encodeURIComponent(d.filePath))
+          .catch(() => {});
+      }
+      break;
+    case 'reset':
+      hiddenNodes.clear();
+      isolatedSet = null;
+      renderer && renderer.refresh();
+      break;
+  }
+}
+
+// Fecha o menu ao clicar fora ou rolar
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('ctxMenu');
+  if (menu && menu.style.display === 'block' && !menu.contains(e.target)) _hideCtxMenu();
+});
+window.addEventListener('wheel', _hideCtxMenu, { passive: true });
+
+// ── Inicialização do grafo (Sigma.js + Graphology) ───────────────────────────
+function initGraph(data) {
+  graph = new graphology.Graph({ multi: false, allowSelfLoops: false });
+
+  // Calcula grau para tamanho dos nós
+  const degMap = {};
+  data.elements.edges.forEach(e => {
+    degMap[e.data.source] = (degMap[e.data.source]||0) + 1;
+    degMap[e.data.target] = (degMap[e.data.target]||0) + 1;
+  });
+
+  // Adiciona nós com posições pré-computadas
+  data.elements.nodes.forEach(n => {
+    const d = n.data;
+    const pos = posMap[d.id] || { x: (Math.random()-0.5)*1200, y: (Math.random()-0.5)*1200 };
+    const deg = degMap[d.id] || 0;
+    const size = d.type === 'project' ? 22 :
+                 d.type === 'file'    ? 14 :
+                 d.type === 'class'   ? 12 :
+                 d.type === 'endpoint'?  9 :
+                 Math.max(5, Math.min(12, 5 + deg * 0.4));
+    try {
+      graph.addNode(d.id, {
+        x: pos.x, y: pos.y,
+        label: d.label || d.id,
+        size,
+        color: TYPE_COLORS[d.type] || '#888',
+        nodeType: d.type,
+        filePath: d.file_path || '',
+        lineStart: d.line_start || 0,
+        sig: (d.signature || '').substring(0, 80),
+        isTest: _isTest(d),
+        module: _moduleOf(d.file_path),
+      });
+    } catch {}
+  });
+
+  // Adiciona arestas
+  data.elements.edges.forEach(e => {
+    const d = e.data;
+    const m = d.id && d.id.match(/--(\w+)-->/);
+    const etype = m ? m[1] : (d.type || 'unknown');
+    try {
+      graph.addEdge(d.source, d.target, {
+        size: etype === 'calls' ? 2 : 1,
+        color: EDGE_COLORS[etype] || '#3d4466',
+        edgeType: etype,
+      });
+    } catch {}
+  });
+
+  const container = document.getElementById('sigma-container');
+
+  // Evita vazamento de contexto WebGL: destrói um renderer anterior antes de recriar.
+  if (renderer) { try { renderer.kill(); } catch {} renderer = null; }
+
+  // Preflight de WebGL — falha cedo com mensagem clara em vez do críptico "blendFunc, a is null".
+  if (!_webglAvailable()) {
+    throw new Error('WebGL indisponível. Feche outras abas do Code Atlas (o navegador limita ' +
+      'o nº de contextos WebGL) ou reinicie o navegador. Verifique também se a aceleração ' +
+      'de hardware está ativada.');
+  }
+
+  // ── Sigma renderer com LOD por zoom via reducers ──────────────────────────
+  renderer = new Sigma(graph, container, {
+    minCameraRatio: 0.02,
+    maxCameraRatio: 12,
+    labelSize: 11,
+    labelColor: { color: '#e2e8f0' },
+    labelFont: 'Segoe UI, system-ui, sans-serif',
+    defaultNodeColor: '#3498DB',
+    defaultEdgeColor: '#3d4466',
+    defaultEdgeType: 'arrow',
+
+    // ── nodeReducer: LOD + filtros + seleção (chamado a cada frame pelo WebGL) ──
+    nodeReducer: (node, data) => {
+      const ratio = renderer ? renderer.getCamera().ratio : 1;
+      const isSelected   = node === selectedNode;
+      const isNeighbor   = selectedNeighbors.has(node);
+      const isCluster    = data.nodeType === 'cluster';
+      // Cluster supernós nunca são filtrados; outros respeitam todos os filtros/grupos
+      const isFiltered   = !isCluster && _isNodeHidden(node, data);
+      const dimmed       = selectedNode && !isSelected && !isNeighbor;
+
+      // LOD: labels — cluster supernós sempre mostram label; outros ocultam ao zoom baixo
+      const showLabel = isCluster ? true : (ratio < LOD_LABEL_RATIO && !isFiltered);
+
+      return {
+        ...data,
+        hidden: isFiltered,
+        label: showLabel ? data.label : '',
+        size: isCluster ? data.size :
+              (isSelected ? data.size * 1.7 :
+              (ratio > 3 ? data.size * 1.3 : data.size)),
+        color: isSelected  ? '#7c6af7' :
+               dimmed       ? '#1a1d2e' : data.color,
+        zIndex: isSelected ? 10 : (isCluster ? 5 : 0),
+        borderColor: isCluster ? data.color : undefined,
+        borderSize:  isCluster ? 2 : undefined,
+      };
+    },
+
+    // ── edgeReducer: LOD + seleção ────────────────────────────────────────────
+    edgeReducer: (edge, data) => {
+      const ratio = renderer ? renderer.getCamera().ratio : 1;
+      const src = graph.source(edge), tgt = graph.target(edge);
+      const isRelated = selectedNode && (src === selectedNode || tgt === selectedNode);
+
+      return {
+        ...data,
+        hidden: ratio > 2.5,   // esconde arestas quando muito afastado
+        size: isRelated ? 2.5 : data.size,
+        color: isRelated ? (EDGE_COLORS[data.edgeType] || '#7c6af7') : '#2d3154',
+      };
+    },
+  });
+
+  // ── Eventos do Sigma ──────────────────────────────────────────────────────
+  renderer.on('clickNode', ({node}) => {
+    selectedNode = node;
+    selectedNeighbors.clear();
+    // Marca vizinhos diretos para highlight
+    graph.neighbors(node).forEach(nb => selectedNeighbors.add(nb));
+    renderer.refresh();
+    showDetail(node, graph.getNodeAttributes(node));
+  });
+
+  renderer.on('clickStage', () => {
+    selectedNode = null;
+    selectedNeighbors.clear();
+    _hideCtxMenu();
+    renderer.refresh();
+    closeDetail();
+  });
+
+  renderer.on('doubleClickNode', ({node}) => {
+    expandNeighborhood(node);
+  });
+
+  // Tooltip hover
+  const tooltip = document.getElementById('tooltip');
+  renderer.on('enterNode', ({node, event}) => {
+    const d = graph.getNodeAttributes(node);
+    document.getElementById('ttType').textContent = d.nodeType || '';
+    document.getElementById('ttName').textContent = d.label || '';
+    const extras = [];
+    if (d.sig) extras.push(d.sig.substring(0, 60));
+    else if (d.filePath) extras.push(d.filePath.split('/').pop());
+    if (d.lineStart) extras.push('L' + d.lineStart);
+    document.getElementById('ttExtra').textContent = extras.join(' · ');
+    tooltip.style.display = 'block';
+  });
+  renderer.on('leaveNode', () => { tooltip.style.display = 'none'; });
+  // Tracking do mouse via DOM — funciona em qualquer versão do Sigma
+  document.getElementById('sigma-container').addEventListener('mousemove', e => {
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top  = (e.clientY + 14) + 'px';
+  });
+
+  // ── Arrastar nós (receita padrão Sigma v2 via mouse captor) ───────────────
+  let _draggedNode = null;
+  renderer.on('downNode', ({node}) => { _draggedNode = node; });
+  renderer.getMouseCaptor().on('mousemovebody', (e) => {
+    if (!_draggedNode) return;
+    pinnedNodes.add(_draggedNode);                 // fixa o nó arrastado
+    const pos = renderer.viewportToGraph(e);
+    graph.setNodeAttribute(_draggedNode, 'x', pos.x);
+    graph.setNodeAttribute(_draggedNode, 'y', pos.y);
+    // Impede o pan da câmera enquanto arrasta um nó
+    e.preventSigmaDefault();
+    e.original.preventDefault();
+    e.original.stopPropagation();
+  });
+  const _endDrag = () => { _draggedNode = null; };
+  renderer.getMouseCaptor().on('mouseup', _endDrag);
+  renderer.getMouseCaptor().on('mousedown', () => {
+    if (!renderer.getCustomBBox()) renderer.setCustomBBox(renderer.getBBox());
+  });
+
+  // ── Menu de contexto (botão direito) ──────────────────────────────────────
+  renderer.on('rightClickNode', ({node, event}) => {
+    if (event && event.original) event.original.preventDefault();
+    const ev = (event && event.original) || {};
+    _showCtxMenu(ev.clientX || 0, ev.clientY || 0, node);
+  });
+  container.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Se o contexto WebGL for perdido (esgotamento/troca de GPU), avisa em vez de quebrar mudo.
+  container.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    const ov = document.getElementById('loading');
+    if (ov) {
+      ov.style.display = 'flex';
+      ov.innerHTML = '<div style="color:#E74C3C;font-size:13px;padding:24px;max-width:460px;line-height:1.7">' +
+        '<b>&#9888; Contexto WebGL perdido</b><br><br>O navegador descartou o contexto gráfico ' +
+        '(geralmente por excesso de abas com WebGL). ' +
+        '<br><br><button onclick="location.reload()" style="background:#7c6af7;border:none;color:#fff;' +
+        'border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px">&#8635; Recarregar</button></div>';
+    }
+  }, true);
+
+  document.getElementById('loading').style.display = 'none';
+  // Auto-fit after first render so the full graph is visible
+  setTimeout(fitAll, 120);
+
+  // ── LOD: troca entre cluster-view e overview-view conforme zoom ───────────
+  let _lodDebounce = null;
+  renderer.getCamera().on('updated', () => {
+    clearTimeout(_lodDebounce);
+    _lodDebounce = setTimeout(() => {
+      const ratio = renderer.getCamera().ratio;
+      const wantClusters = ratio > LOD_CLUSTER_RATIO;
+      if (wantClusters && _currentLOD !== 'clusters' && _clusters && _clusters.clusters.length > 0) {
+        _currentLOD = 'clusters';
+        _switchToClusterView();
+      } else if (!wantClusters && _currentLOD === 'clusters') {
+        _currentLOD = 'overview';
+        _switchToOverviewView();
+      }
+    }, 180);  // debounce 180ms
+  });
+}
+
+// ── LOD: troca entre cluster-view e overview-view ────────────────────────────
+let _ovData = null;  // snapshot do overview data para restaurar
+
+function _switchToClusterView() {
+  if (!_clusters || !graph || !renderer) return;
+
+  // Pausa force layout se estiver rodando (será retomado ao sair dos clusters)
+  if (_currentLayout === 'force' && _forceRunning) {
+    _forcePausedByLOD = true;
+    _forceRunning = false;
+    if (_forceFrame) { cancelAnimationFrame(_forceFrame); _forceFrame = null; }
+  }
+
+  // Snapshot das posições atuais — restauradas ao voltar para overview
+  _savedPositions = {};
+  graph.forEachNode((id, attrs) => { _savedPositions[id] = {x: attrs.x, y: attrs.y}; });
+
+  // Limpa grafo e adiciona supernós de cluster
+  graph.clear();
+  _clusters.clusters.forEach(c => {
+    const pos = posMap[c.id] || {x: c.x, y: c.y};
+    try {
+      graph.addNode(c.id, {
+        x: pos.x, y: pos.y,
+        label: c.label,
+        size: c.size,
+        color: c.color,
+        nodeType: 'cluster',
+        filePath: '',
+        lineStart: 0,
+        sig: `${c.count} nós · dominante: ${c.dominant_type}`,
+        clusterCount: c.count,
+        dominantType: c.dominant_type,
+      });
+    } catch {}
+  });
+
+  selectedNode = null;
+  selectedNeighbors.clear();
+  renderer.refresh();
+  // Não animar câmera aqui: o usuário já está com ratio > LOD_CLUSTER_RATIO.
+  // Chamar fitAll() causaria flip-flop (ratio:1 < threshold → volta ao overview).
+}
+
+function _switchToOverviewView() {
+  if (!_ovIdx || !graph || !renderer) return;
+
+  // Reconstrói o grafo com os nós de overview
+  graph.clear();
+  const nodes = Object.values(_ovIdx.nodes);
+  const edgeSet = [];
+  nodes.forEach(nd => {
+    const pos = _savedPositions[nd.id] || posMap[nd.id] || {x: (Math.random()-.5)*1200, y: (Math.random()-.5)*1200};
+    const deg = (_ovIdx.edgesFrom[nd.id]||[]).length + (_ovIdx.edgesTo[nd.id]||[]).length;
+    const size = nd.type === 'project' ? 22 : nd.type === 'file' ? 14 : nd.type === 'class' ? 12 :
+                 nd.type === 'endpoint' ? 9 : Math.max(5, Math.min(12, 5 + deg * 0.4));
+    if (!activeFilters.has(nd.type)) return;  // respeita filtros activos
+    try {
+      graph.addNode(nd.id, {
+        x: pos.x, y: pos.y, label: nd.label || nd.id, size,
+        color: TYPE_COLORS[nd.type] || '#888', nodeType: nd.type,
+        filePath: nd.file_path || '', lineStart: nd.line_start || 0,
+        sig: (nd.signature || '').substring(0, 80),
+      });
+    } catch {}
+  });
+
+  // Arestas
+  const allEdges = Object.values(_ovIdx.edgesFrom || {}).flat();
+  allEdges.forEach(e => {
+    const etype = e.type || 'unknown';
+    if (graph.hasNode(e.source) && graph.hasNode(e.target)) {
+      try {
+        graph.addEdge(e.source, e.target, {size: etype==='calls'?2:1, color: EDGE_COLORS[etype]||'#3d4466', edgeType: etype});
+      } catch {}
+    }
+  });
+
+  selectedNode = null;
+  selectedNeighbors.clear();
+  renderer.refresh();
+  // Após reconstrução do grafo, Sigma renormaliza — usar fitAll para centrar corretamente
+  setTimeout(fitAll, 80);
+
+  // Retoma force layout se estava rodando antes do switch para clusters
+  if (_currentLayout === 'force' && _forcePausedByLOD && _forceIter < FORCE_MAX_ITER && _forceStepFn) {
+    _forcePausedByLOD = false;
+    _forceRunning = true;
+    _forceFrame = requestAnimationFrame(_forceStepFn);
+    updateForceUI();
+  }
+}
+
+// ── Coordenadas: Sigma v2 normaliza o grafo para [0,1] internamente.
+// A câmera opera nesse espaço normalizado: (0.5, 0.5) é sempre o centro do grafo.
+// NÃO passar coordenadas brutas do graphology para a câmera.
+
+function _graphToFramed(rawX, rawY) {
+  // Replica a normalização do Sigma v2: mapeia coords brutas para [0,1]
+  if (!graph || !graph.order) return {x: 0.5, y: 0.5};
+  let mnX=Infinity, mxX=-Infinity, mnY=Infinity, mxY=-Infinity;
+  graph.forEachNode((_, a) => {
+    if(a.x<mnX) mnX=a.x; if(a.x>mxX) mxX=a.x;
+    if(a.y<mnY) mnY=a.y; if(a.y>mxY) mxY=a.y;
+  });
+  const xR=mxX-mnX||1, yR=mxY-mnY||1;
+  const s=1/Math.max(xR,yR);
+  return {
+    x: rawX*s + (1-xR*s)/2 - mnX*s,
+    y: rawY*s + (1-yR*s)/2 - mnY*s,
+  };
+}
+
+// ── Zoom / Câmera ─────────────────────────────────────────────────────────────
+function zoomIn()  { if (!renderer) return; const c = renderer.getCamera(); c.animate({ratio: c.ratio * 0.6}, {duration: 200}); }
+function zoomOut() { if (!renderer) return; const c = renderer.getCamera(); c.animate({ratio: c.ratio * 1.6}, {duration: 200}); }
+
+function fitAll() {
+  if (!renderer) return;
+  // (0.5, 0.5) = centro do espaço normalizado Sigma v2 = centro de todos os nós
+  // ratio 1 = zoom que mostra o grafo inteiro (Sigma escala para caber em [0,1])
+  renderer.getCamera().animate({x: 0.5, y: 0.5, ratio: 1}, {duration: 450});
+}
+
+function resetCamera() {
+  fitAll();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// LAYOUTS — cada um gerencia sua própria estratégia de lazy rendering
+// ════════════════════════════════════════════════════════════════════════════
+
+function _stopForce() {
+  if (_forceFrame) { cancelAnimationFrame(_forceFrame); _forceFrame = null; }
+  _forceRunning = false;
+}
+
+// ── Orquestrador ──────────────────────────────────────────────────────────────
+function switchLayout(name) {
+  if (name !== 'force') _stopForce();
+  _currentLayout = name;
+
+  // Atualiza classes dos botões
+  document.querySelectorAll('.layout-btn[data-layout]').forEach(b =>
+    b.classList.toggle('active', b.dataset.layout === name)
+  );
+  const fc = document.getElementById('forceControls');
+  if (fc) fc.style.display = name === 'force' ? 'block' : 'none';
+
+  switch (name) {
+    case 'radial':       _applyRadialLayout();       break;
+    case 'force':        _applyForceLayout();        break;
+    case 'circular':     _applyCircularLayout();     break;
+    case 'grid':         _applyGridLayout();         break;
+    case 'bfs':          _applyBFSLayout();          break;
+    case 'hierarchical': _applyHierarchicalLayout(); break;
+  }
+}
+
+// ── Slider de espaçamento: reaplica o layout atual com o novo fator ───────────
+function onSpacingChange(val) {
+  layoutScale = parseFloat(val) || 1;
+  const lbl = document.getElementById('spacingVal');
+  if (lbl) lbl.textContent = layoutScale.toFixed(1) + '×';
+  if (_currentLayout === 'force') return;  // força usa simulação própria
+  switchLayout(_currentLayout);
+}
+
+// Aplica posição respeitando nós fixados por arraste (pinned não se movem).
+function _setPos(id, x, y) {
+  if (pinnedNodes.has(id)) return;
+  graph.setNodeAttribute(id, 'x', x);
+  graph.setNodeAttribute(id, 'y', y);
+}
+
+// ── Layout 1: Radial hierárquico (posições pré-computadas, instantâneo) ──────
+// Lazy: posições calculadas server-side no scan. Carregadas uma vez com /api/positions.
+// Zero CPU no browser — apenas aplica o posMap já em memória.
+function _applyRadialLayout() {
+  if (!graph) return;
+  graph.forEachNode((id) => {
+    const pos = posMap[id];
+    if (pos) _setPos(id, pos.x * layoutScale, pos.y * layoutScale);
+  });
+  renderer && renderer.refresh();
+  setTimeout(fitAll, 80);
+}
+
+// ── Layout 2: Força (Fruchterman-Reingold, progressivo via requestAnimationFrame) ──
+// Lazy: cada frame executa iterações dentro de um budget de 14ms (self-adapta ao tamanho).
+// Grafo pequeno (~200 nós): ~80ms total. Grande (~800 nós): ~3s total.
+// Pausa/retoma manualmente. Pausa automaticamente ao entrar em cluster-view.
+function _applyForceLayout() {
+  if (!graph || !renderer) return;
+  _stopForce();
+
+  _forceNodes   = [];
+  _forceNodeMap = {};
+  _forceEdges   = [];
+
+  // Posições iniciais em espiral áurea (bem distribuídas, sem singularidades)
+  let idx = 0;
+  graph.forEachNode((id) => {
+    const a = idx * 2.39996, r = 15 * Math.sqrt(idx + 1);
+    const node = {id, x: Math.cos(a)*r, y: Math.sin(a)*r, fx: 0, fy: 0};
+    _forceNodes.push(node);
+    _forceNodeMap[id] = node;
+    graph.setNodeAttribute(id, 'x', node.x);
+    graph.setNodeAttribute(id, 'y', node.y);
+    idx++;
+  });
+
+  graph.forEachEdge((edge, attrs, src, tgt) => { _forceEdges.push({src, tgt}); });
+
+  const nNodes = _forceNodes.length;
+  const k = Math.sqrt((FORCE_AREA * FORCE_AREA) / Math.max(nNodes, 1));
+
+  _forceIter = 0;
+  _forceRunning = true;
+  updateForceUI();
+
+  _forceStepFn = function step() {
+    if (!_forceRunning) return;
+
+    const t0 = performance.now();
+
+    while (performance.now() - t0 < 14 && _forceIter < FORCE_MAX_ITER) {
+      const temp = FORCE_AREA * 0.5 * (1 - _forceIter / FORCE_MAX_ITER);
+
+      // Reset forças
+      for (let i = 0; i < _forceNodes.length; i++) { _forceNodes[i].fx = 0; _forceNodes[i].fy = 0; }
+
+      // Repulsão O(n²) — nós se empurram
+      for (let i = 0; i < _forceNodes.length; i++) {
+        const a = _forceNodes[i];
+        for (let j = i + 1; j < _forceNodes.length; j++) {
+          const b = _forceNodes[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const d2 = dx*dx + dy*dy;
+          if (d2 < 0.001) continue;
+          const d = Math.sqrt(d2);
+          const f = (k * k) / d;
+          const nx = dx/d, ny = dy/d;
+          a.fx -= nx*f;  a.fy -= ny*f;
+          b.fx += nx*f;  b.fy += ny*f;
+        }
+      }
+
+      // Atração O(e) — arestas puxam nós conectados
+      for (let e = 0; e < _forceEdges.length; e++) {
+        const a = _forceNodeMap[_forceEdges[e].src];
+        const b = _forceNodeMap[_forceEdges[e].tgt];
+        if (!a || !b) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const d = Math.sqrt(dx*dx + dy*dy) || 0.001;
+        const f = (d * d) / k;
+        const nx = dx/d, ny = dy/d;
+        a.fx += nx*f;  a.fy += ny*f;
+        b.fx -= nx*f;  b.fy -= ny*f;
+      }
+
+      // Aplica deslocamento clampado pela temperatura (esfria com as iterações)
+      for (let i = 0; i < _forceNodes.length; i++) {
+        const nd = _forceNodes[i];
+        const disp = Math.sqrt(nd.fx*nd.fx + nd.fy*nd.fy) || 0.001;
+        const move = Math.min(disp, temp);
+        nd.x += (nd.fx / disp) * move;
+        nd.y += (nd.fy / disp) * move;
+        graph.setNodeAttribute(nd.id, 'x', nd.x);
+        graph.setNodeAttribute(nd.id, 'y', nd.y);
+      }
+      _forceIter++;
+    }
+
+    renderer.refresh();
+    updateForceUI();
+
+    if (_forceIter < FORCE_MAX_ITER && _forceRunning) {
+      _forceFrame = requestAnimationFrame(_forceStepFn);
+    } else {
+      _forceRunning = _forceIter < FORCE_MAX_ITER;
+      updateForceUI();
+      if (_forceIter >= FORCE_MAX_ITER) setTimeout(fitAll, 50);
+    }
+  };
+
+  renderer.refresh();
+  _forceFrame = requestAnimationFrame(_forceStepFn);
+}
+
+function updateForceUI() {
+  const el  = document.getElementById('forceIterLabel');
+  const bar = document.getElementById('forceProgressBar');
+  const btn = document.getElementById('forceToggleBtn');
+  const st  = document.getElementById('forceStatusLabel');
+  if (el)  el.textContent  = _forceIter + ' / ' + FORCE_MAX_ITER;
+  if (bar) bar.style.width = Math.round(_forceIter / FORCE_MAX_ITER * 100) + '%';
+  const done = _forceIter >= FORCE_MAX_ITER;
+  if (btn) btn.innerHTML = _forceRunning ? '&#9646;&#9646; Pausar'
+                          : (done ? '&#8635; Reiniciar' : '&#9654; Continuar');
+  if (st)  st.textContent  = _forceRunning ? 'calculando...' : (done ? 'concluído' : 'pausado');
+}
+
+function toggleForce() {
+  if (_currentLayout !== 'force') return;
+  if (_forceIter >= FORCE_MAX_ITER) { _applyForceLayout(); return; }  // reinicia
+  if (_forceRunning) {
+    _forceRunning = false;
+    if (_forceFrame) { cancelAnimationFrame(_forceFrame); _forceFrame = null; }
+  } else if (_forceStepFn) {
+    _forceRunning = true;
+    _forceFrame = requestAnimationFrame(_forceStepFn);
+  }
+  updateForceUI();
+}
+
+// ── Layout 3: Circular por módulo (instantâneo, O(n)) ────────────────────────
+// Lazy: cálculo local de posições em < 1ms. Sem RAF, sem espera.
+// Agrupa nós pelo diretório pai do arquivo — cada módulo ocupa um setor do círculo.
+function _applyCircularLayout() {
+  if (!graph || !renderer) return;
+  _stopForce();
+
+  // Agrupa nós pelo diretório pai
+  const groups = {};
+  graph.forEachNode((id, attrs) => {
+    const fp = (attrs.filePath || '').replace(/\\/g, '/');
+    const parts = fp.split('/').filter(p => p);
+    const key = parts.length >= 2 ? parts[parts.length - 2]
+              : parts.length === 1 ? parts[0].replace(/\.[^.]+$/, '') : 'raiz';
+    (groups[key] = groups[key] || []).push(id);
+  });
+
+  const entries = Object.entries(groups).sort((a, b) => b[1].length - a[1].length);
+  const total   = graph.order || 1;
+  const totalArc = 2 * Math.PI * 0.97;
+  const gap      = entries.length > 1 ? 2 * Math.PI * 0.03 / entries.length : 0;
+  let angle = 0;
+
+  entries.forEach(([, ids]) => {
+    const sector = (ids.length / total) * totalArc;
+    const mid    = angle + sector / 2;
+    const radius = (280 + Math.sqrt(ids.length) * 28) * layoutScale;
+
+    ids.forEach((id, i) => {
+      const spread = sector * 0.82;
+      const a = ids.length > 1 ? mid + (i / (ids.length - 1) - 0.5) * spread : mid;
+      const r = radius + (i % 4) * 32 * layoutScale;
+      _setPos(id, Math.cos(a) * r, Math.sin(a) * r);
+    });
+    angle += sector + gap;
+  });
+
+  renderer.refresh();
+  setTimeout(fitAll, 80);
+}
+
+// ── Layout 4: Grade por tipo (instantâneo, O(n log n)) ───────────────────────
+// Lazy: ordenação trivial, sem iteração pesada. Bom para browsing/catálogo.
+// Colunas por tipo de nó, nós ordenados alfabeticamente dentro de cada coluna.
+function _applyGridLayout() {
+  if (!graph || !renderer) return;
+  _stopForce();
+
+  const byType = {};
+  graph.forEachNode((id, attrs) => {
+    const t = attrs.nodeType || 'unknown';
+    (byType[t] = byType[t] || []).push({id, label: attrs.label || id});
+  });
+
+  const typeOrder = ['project','file','module','class','endpoint','function','method','test','contract','note','concept'];
+  const types = typeOrder.filter(t => byType[t])
+    .concat(Object.keys(byType).filter(t => !typeOrder.includes(t) && byType[t]));
+
+  const colW = 320 * layoutScale, rowH = 64 * layoutScale;
+
+  types.forEach((type, ci) => {
+    const nodes = byType[type].sort((a, b) => a.label.localeCompare(b.label));
+    const halfH = (nodes.length * rowH) / 2;
+    nodes.forEach((n, ri) => {
+      _setPos(n.id, ci * colW, ri * rowH - halfH);
+    });
+  });
+
+  renderer.refresh();
+  setTimeout(fitAll, 80);
+}
+
+// ── Layout 5: BFS Tree (busca em largura a partir da raiz, instantâneo) ───────
+// Lazy: O(n) BFS + O(n log n) sort por pai. Sem animação — resultado imediato.
+// Mostra distância topológica: nós na mesma linha = mesma distância da raiz.
+// Filhos aparecem abaixo dos pais, ordenados pelo x do pai para minimizar cruzamentos.
+function _applyBFSLayout() {
+  if (!graph || !renderer) return;
+  _stopForce();
+
+  // Raiz: nó do tipo 'project', ou nó de maior grau como fallback
+  let root = null;
+  graph.forEachNode((id, attrs) => { if (attrs.nodeType === 'project') root = id; });
+  if (!root) {
+    let maxDeg = -1;
+    graph.forEachNode((id) => { const d = graph.degree(id); if (d > maxDeg) { maxDeg = d; root = id; } });
+  }
+  if (!root) return;
+
+  // BFS — cada nó recebe um nível e um pai
+  const levels  = {};   // level → [id]
+  const parents = {};   // id → parentId
+  const visited = new Set([root]);
+  const queue   = [{id: root, level: 0}];
+
+  while (queue.length) {
+    const {id, level} = queue.shift();
+    (levels[level] = levels[level] || []).push(id);
+    // Preferência a arestas estruturais (contains, defines) para arvore principal
+    const structural = [], rest = [];
+    graph.outEdges(id).forEach(e => {
+      const nb = graph.target(e);
+      if (visited.has(nb)) return;
+      const et = graph.getEdgeAttribute(e, 'edgeType') || '';
+      (('contains,defines'.includes(et)) ? structural : rest).push(nb);
+    });
+    // Vizinhos não-direcionados que não foram visitados pelos outEdges
+    graph.undirectedNeighbors && graph.undirectedNeighbors(id).forEach(nb => {
+      if (!visited.has(nb)) rest.push(nb);
+    });
+    [...new Set([...structural, ...rest])].forEach(nb => {
+      if (!visited.has(nb)) {
+        visited.add(nb);
+        parents[nb] = id;
+        queue.push({id: nb, level: level + 1});
+      }
+    });
+  }
+
+  // Nós não-visitados (componentes desconexos) → nível extra
+  const maxLvl = Math.max(0, ...Object.keys(levels).map(Number));
+  graph.forEachNode((id) => {
+    if (!visited.has(id)) { (levels[maxLvl + 1] = levels[maxLvl + 1] || []).push(id); }
+  });
+
+  // Posiciona: y = nível × espaçamento; x distribuído ordenado pelo x do pai
+  const posX  = {};
+  const levelH = 260 * layoutScale;
+
+  Object.keys(levels).map(Number).sort((a, b) => a - b).forEach(lvl => {
+    const ids = levels[lvl];
+    // Ordena pelo x do pai (se tiver) para agrupar filhos sob seus pais
+    ids.sort((a, b) => (posX[parents[a]] || 0) - (posX[parents[b]] || 0));
+    const spread = Math.max(ids.length * 75, 700) * layoutScale;
+    ids.forEach((id, i) => {
+      const x = ids.length > 1 ? (i / (ids.length - 1) - 0.5) * spread : 0;
+      posX[id] = x;
+      _setPos(id, x, lvl * levelH);
+    });
+  });
+
+  renderer.refresh();
+  setTimeout(fitAll, 80);
+}
+
+// ── Layout 6: Hierárquico por tipo (camadas semânticas, instantâneo) ──────────
+// Lazy: O(n log n). Zero animação — posições calculadas por tipo de nó.
+// Camadas: PROJECT → FILE/MODULE → CLASS → FUNCTION/METHOD/ENDPOINT → TEST → NOTAS
+// Dentro de cada camada: ordenado por filePath + label para colocar módulos juntos.
+function _applyHierarchicalLayout() {
+  if (!graph || !renderer) return;
+  _stopForce();
+
+  const LAYER = {
+    project: 0,
+    file: 1, module: 1,
+    class: 2, contract: 2,
+    function: 3, method: 3, endpoint: 3,
+    test: 4,
+    note: 5, concept: 5, decision: 5,
+  };
+
+  const layers = {};
+  graph.forEachNode((id, attrs) => {
+    const lvl = attrs.nodeType in LAYER ? LAYER[attrs.nodeType] : 3;
+    (layers[lvl] = layers[lvl] || []).push({id, fp: attrs.filePath || '', lbl: attrs.label || ''});
+  });
+
+  const lvlNums = Object.keys(layers).map(Number).sort((a, b) => a - b);
+  const midLvl  = (lvlNums[0] + lvlNums[lvlNums.length - 1]) / 2;
+  const layerH  = 300 * layoutScale;
+
+  lvlNums.forEach(lvl => {
+    const nodes = layers[lvl];
+    // Ordena por filePath → agrupa nós do mesmo arquivo visualmente
+    nodes.sort((a, b) => a.fp.localeCompare(b.fp) || a.lbl.localeCompare(b.lbl));
+    const spread = Math.max(nodes.length * 90, 800) * layoutScale;
+    nodes.forEach(({id}, i) => {
+      _setPos(id, nodes.length > 1 ? (i / (nodes.length - 1) - 0.5) * spread : 0, (lvl - midLvl) * layerH);
+    });
+  });
+
+  renderer.refresh();
+  setTimeout(fitAll, 80);
+}
+
+// ── Expansão de vizinhança (double-click) ─────────────────────────────────────
+function expandNeighborhood(nodeId) {
+  if (!_fullIdx || !graph) return;
+  const allEdges = [...(_fullIdx.edgesFrom[nodeId]||[]), ...(_fullIdx.edgesTo[nodeId]||[])];
+  let added = 0;
+
+  allEdges.forEach(e => {
+    const nid = e.source === nodeId ? e.target : e.source;
+    if (!graph.hasNode(nid)) {
+      const nd = _fullIdx.nodes[nid];
+      if (!nd) return;
+      const pos = posMap[nid];
+      const nx = pos ? pos.x : (graph.getNodeAttribute(nodeId,'x') + (Math.random()-.5)*200);
+      const ny = pos ? pos.y : (graph.getNodeAttribute(nodeId,'y') + (Math.random()-.5)*200);
+      try {
+        graph.addNode(nid, {
+          x: nx, y: ny,
+          label: nd.label || nid,
+          size: 6, color: TYPE_COLORS[nd.type] || '#888', nodeType: nd.type,
+          filePath: nd.file_path||'', lineStart: nd.line_start||0, sig: (nd.signature||'').substring(0,80),
+        });
+        added++;
+      } catch {}
+    }
+    // Aresta
+    const etype = e.type || 'unknown';
+    if (graph.hasNode(e.source) && graph.hasNode(e.target) && !graph.hasEdge(e.source, e.target)) {
+      try {
+        graph.addEdge(e.source, e.target, {size:1, color: EDGE_COLORS[etype]||'#3d4466', edgeType:etype});
+      } catch {}
+    }
+  });
+
+  if (added > 0) renderer && renderer.refresh();
+}
+
+// ── Painel de detalhes ────────────────────────────────────────────────────────
+function showDetail(nodeId, attrs) {
+  // Aceita tanto (nodeId, attrs) quanto um objeto com .id() e .data() (compat Cy)
+  let id, d;
+  if (typeof nodeId === 'string') {
+    id = nodeId;
+    d = attrs || {};
+    // Enriquece com dados do índice
+    const nd = _node(id) || {};
+    d = { id, label: d.label, type: d.nodeType, file_path: d.filePath, line_start: d.lineStart, signature: d.sig, ...nd };
+  } else {
+    id = nodeId.id ? nodeId.id() : nodeId;
+    d = (nodeId.data ? nodeId.data() : {}) || {};
+  }
+  document.getElementById('detailEmpty').style.display = 'none';
+  const content = document.getElementById('detailContent');
+  content.style.display = 'flex';
+  document.getElementById('detail').classList.remove('collapsed');
+
+  document.getElementById('detailName').textContent = d.label;
+  const badge = document.getElementById('detailBadge');
+  badge.textContent = d.type;
+  badge.style.background = (TYPE_COLORS[d.type] || '#555') + '33';
+  badge.style.color = TYPE_COLORS[d.type] || '#aaa';
+  badge.style.border = '1px solid ' + (TYPE_COLORS[d.type] || '#555') + '66';
+
+  const body = document.getElementById('detailBody');
+  let html = '';
+
+  // Arquivo
+  if (d.file_path) {
+    const fname = d.file_path.split('/').pop();
+    const lineStr = d.line_start ? ':' + d.line_start : '';
+    html += `<div class="detail-row">
+      <div class="detail-row-label">Arquivo</div>
+      <div class="detail-row-value" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span style="font-family:monospace;font-size:11px;color:#a8d8ea">${esc(fname)}${lineStr}</span>
+        <button onclick="openFile('${esc(d.file_path)}')" style="background:#1a1d2e;border:1px solid #2d3154;border-radius:4px;color:#8892b0;font-size:10px;padding:2px 6px;cursor:pointer">&#128193; Abrir</button>
+      </div>
+    </div>`;
+  }
+
+  if (d.signature) {
+    html += row('Assinatura', `<div class="sig-box">${esc(d.signature)}</div>`);
+  }
+
+  if (d.docstring) {
+    html += row('Docstring', `<div class="sig-box" style="color:#b0d8a4;white-space:pre-wrap;">${esc(d.docstring)}</div>`);
+  }
+
+  if (d.tags && d.tags.length) {
+    html += row('Tags', d.tags.map(t => `<span class="tag-chip">${t}</span>`).join(''));
+  }
+
+  // ── Chains de chamada (usa índice full quando disponível) ──
+  const fromEdges = _from(id);
+  const toEdges   = _to(id);
+
+  if (d.type === 'endpoint') {
+    const defEdge = toEdges.find(e => e.type === 'defines');
+    if (defEdge) {
+      const implNode = _node(defEdge.source);
+      if (implNode) {
+        html += `<div class="chain-section">
+          <div class="chain-title">&#9654; Implementado por</div>
+          <div class="chain-node" onclick="focusOrExpand('${esc(implNode.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS[implNode.type]||'#888'}"></span>
+            <span class="chain-label">${esc(implNode.label)}()</span>
+            <span class="chain-file">${(implNode.file_path||'').split('/').pop()}:${implNode.line_start||''}</span>
+          </div>`;
+        const calls = _from(implNode.id).filter(e => e.type === 'calls');
+        if (calls.length) {
+          html += `<div class="chain-title" style="margin-top:6px">&#8627; Chama</div>`;
+          calls.slice(0,8).forEach(ce => {
+            const callee = _node(ce.target);
+            if (callee) {
+              html += `<div class="chain-node call" onclick="focusOrExpand('${esc(callee.id)}')">
+                <span class="chain-arrow">&#8618;</span>
+                <span class="chain-label" style="color:#27AE60">${esc(ce.via || callee.label)}</span>
+                <span class="chain-file">${(callee.file_path||'').split('/').pop()}</span>
+              </div>`;
+            }
+          });
+        }
+        html += '</div>';
+      }
+    }
+  }
+  else if (d.type === 'method' || d.type === 'function') {
+    // Endpoint que este método implementa
+    const epEdges = fromEdges.filter(e => e.type === 'defines');
+    epEdges.forEach(de => {
+      const ep = _node(de.target);
+      if (ep && ep.type === 'endpoint') {
+        html += `<div class="chain-section">
+          <div class="chain-title">&#127968; Endpoint</div>
+          <div class="chain-node endpoint" onclick="focusOrExpand('${esc(ep.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS.endpoint}"></span>
+            <span class="chain-label" style="color:${TYPE_COLORS.endpoint}">${esc(ep.label)}</span>
+          </div>
+        </div>`;
+      }
+    });
+
+    const callsOut = fromEdges.filter(e => e.type === 'calls');
+    if (callsOut.length) {
+      html += `<div class="chain-section"><div class="chain-title">&#8618; Chama (${callsOut.length})</div>`;
+      callsOut.slice(0,10).forEach(ce => {
+        const callee = _node(ce.target);
+        if (callee) {
+          html += `<div class="chain-node call" onclick="focusOrExpand('${esc(callee.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS[callee.type]||'#888'}"></span>
+            <span class="chain-label" style="color:#27AE60">${esc(ce.via || callee.label)}</span>
+            <span class="chain-file">${(callee.file_path||'').split('/').pop()}</span>
+          </div>`;
+        }
+      });
+      html += '</div>';
+    }
+
+    const callsIn = toEdges.filter(e => e.type === 'calls');
+    if (callsIn.length) {
+      html += `<div class="chain-section"><div class="chain-title">&#8612; Chamado por (${callsIn.length})</div>`;
+      callsIn.slice(0,10).forEach(ce => {
+        const caller = _node(ce.source);
+        if (caller) {
+          html += `<div class="chain-node" onclick="focusOrExpand('${esc(caller.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS[caller.type]||'#888'}"></span>
+            <span class="chain-label">${esc(caller.label)}()</span>
+            <span class="chain-file">${(caller.file_path||'').split('/').pop()}</span>
+          </div>`;
+        }
+      });
+      html += '</div>';
+    }
+  }
+  else if (d.type === 'class' || d.type === 'contract') {
+    const depsOut = fromEdges.filter(e => e.type === 'depends_on');
+    if (depsOut.length) {
+      html += `<div class="chain-section"><div class="chain-title">&#8618; Depende de</div>`;
+      depsOut.slice(0,8).forEach(de => {
+        const dep = _node(de.target);
+        if (dep) {
+          html += `<div class="chain-node" onclick="focusOrExpand('${esc(dep.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS[dep.type]||'#888'}"></span>
+            <span class="chain-label">${esc(dep.label)}</span>
+            <span class="chain-file chain-field">${de.field_name ? 'campo: '+de.field_name : dep.type}</span>
+          </div>`;
+        }
+      });
+      html += '</div>';
+    }
+    const depsIn = toEdges.filter(e => e.type === 'depends_on');
+    if (depsIn.length) {
+      html += `<div class="chain-section"><div class="chain-title">&#8612; Usado por (${depsIn.length})</div>`;
+      depsIn.slice(0,8).forEach(de => {
+        const dep = _node(de.source);
+        if (dep) {
+          html += `<div class="chain-node" onclick="focusOrExpand('${esc(dep.id)}')">
+            <span class="chain-dot" style="background:${TYPE_COLORS[dep.type]||'#888'}"></span>
+            <span class="chain-label">${esc(dep.label)}</span>
+          </div>`;
+        }
+      });
+      html += '</div>';
+    }
+    const epsFromClass = fromEdges.filter(e => e.type === 'defines')
+      .map(de => _node(de.target)).filter(t => t && t.type === 'endpoint');
+    if (epsFromClass.length) {
+      html += `<div class="chain-section"><div class="chain-title">&#127968; Endpoints (${epsFromClass.length})</div>`;
+      epsFromClass.slice(0,10).forEach(ep => {
+        html += `<div class="chain-node endpoint" onclick="focusOrExpand('${esc(ep.id)}')">
+          <span class="chain-dot" style="background:${TYPE_COLORS.endpoint}"></span>
+          <span class="chain-label" style="color:${TYPE_COLORS.endpoint}">${esc(ep.label)}</span>
+        </div>`;
+      });
+      html += '</div>';
+    }
+  }
+  else {
+    // Tipo genérico: vizinhos no graphology
+    const nbs = graph && graph.hasNode(id) ? graph.neighbors(id) : [];
+    if (nbs.length) {
+      let nhtml = '';
+      nbs.slice(0, 12).forEach(nb => {
+        const na = graph.getNodeAttributes(nb);
+        const color = TYPE_COLORS[na.nodeType] || '#888';
+        nhtml += `<div class="neighbor-item" onclick="focusOrExpand('${esc(nb)}')">
+          <span class="neighbor-dot" style="background:${color}"></span>
+          <span style="flex:1">${esc(na.label)}</span>
+          <span class="edge-type-label">${na.nodeType||''}</span>
+        </div>`;
+      });
+      html += `<div class="detail-row"><div class="detail-row-label">Vizinhos (${nbs.length})</div>${nhtml}</div>`;
+    }
+  }
+
+  // Botão expandir via índice completo
+  if (_fullIdx) {
+    const totalEdges = (_from(id).length + _to(id).length);
+    const graphEdges = graph && graph.hasNode(id) ? graph.degree(id) : 0;
+    if (totalEdges > graphEdges) {
+      html += `<button class="expand-btn" onclick="expandNeighborhood('${esc(id)}')">
+        &#10010; Expandir ${totalEdges - graphEdges} conexões ocultas
+      </button>`;
+    }
+  }
+
+  body.innerHTML = html;
+}
+
+function row(label, value) {
+  return `<div class="detail-row"><div class="detail-row-label">${label}</div><div class="detail-row-value">${value}</div></div>`;
+}
+
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');
+}
+
+function openFile(filePath) {
+  fetch('/api/open-file?path=' + encodeURIComponent(filePath)).catch(() => {});
+}
+
+function closeDetail() {
+  document.getElementById('detail').classList.add('collapsed');
+  selectedNode = null;
+  selectedNeighbors.clear();
+  renderer && renderer.refresh();
+}
+
+function focusNode(id) {
+  if (!renderer || !graph || !graph.hasNode(id)) return;
+  // Sigma v2 normaliza coordenadas para [0,1] — usar getNodeDisplayData para framed coords
+  const disp = renderer.getNodeDisplayData ? renderer.getNodeDisplayData(id) : null;
+  if (disp) {
+    renderer.getCamera().animate({x: disp.x, y: disp.y, ratio: 0.15}, {duration: 350});
+  } else {
+    const {x, y} = graph.getNodeAttributes(id);
+    const fc = _graphToFramed(x, y);
+    renderer.getCamera().animate({x: fc.x, y: fc.y, ratio: 0.15}, {duration: 350});
+  }
+  selectedNode = id;
+  selectedNeighbors.clear();
+  graph.neighbors(id).forEach(nb => selectedNeighbors.add(nb));
+  renderer.refresh();
+  showDetail(id, graph.getNodeAttributes(id));
+}
+
+function _findParentInGraph(nodeId) {
+  const idx = _fullIdx || _ovIdx;
+  if (!idx) return null;
+  const parentEdges = (idx.edgesTo[nodeId] || []).filter(e =>
+    e.type === 'defines' || e.type === 'contains'
+  );
+  for (const pe of parentEdges) {
+    if (graph && graph.hasNode(pe.source)) return pe.source;
+  }
+  return null;
+}
+
+function focusOrExpand(id) {
+  if (graph && graph.hasNode(id)) {
+    focusNode(id);
+  } else {
+    // Nó no índice completo mas não no grafo renderizado (ex: variable, import)
+    const nd = _node(id);
+    if (!nd) return;
+    document.getElementById('detailEmpty').style.display = 'none';
+    document.getElementById('detailContent').style.display = 'flex';
+    document.getElementById('detail').classList.remove('collapsed');
+    document.getElementById('detailName').textContent = nd.label || id;
+    const badge = document.getElementById('detailBadge');
+    badge.textContent = nd.type; badge.style.background=(TYPE_COLORS[nd.type]||'#555')+'33';
+    badge.style.color=TYPE_COLORS[nd.type]||'#aaa'; badge.style.border='1px solid '+(TYPE_COLORS[nd.type]||'#555')+'66';
+    const fname=(nd.file_path||'').split('/').pop(), lineStr=nd.line_start?':'+nd.line_start:'';
+    const parentId = _findParentInGraph(id);
+    const parentBtn = parentId
+      ? `<button class="expand-btn" onclick="focusNode('${esc(parentId)}')">&#8593; Ir para o pai no grafo</button>`
+      : `<div style="font-size:10px;color:var(--muted);margin-top:10px">&#9432; nó no índice — double-click no pai para expandir no grafo</div>`;
+    document.getElementById('detailBody').innerHTML =
+      `<div class="detail-row"><div class="detail-row-label">Tipo</div><div class="detail-row-value">${nd.type}</div></div>` +
+      (nd.file_path?`<div class="detail-row"><div class="detail-row-label">Arquivo</div><div class="detail-row-value" style="font-family:monospace;font-size:11px;color:#a8d8ea">${esc(fname)}${lineStr}</div></div>`:'') +
+      (nd.signature?`<div class="detail-row"><div class="detail-row-label">Assinatura</div><div class="sig-box">${esc(nd.signature)}</div></div>`:'') +
+      (nd.docstring?`<div class="detail-row"><div class="detail-row-label">Docstring</div><div class="sig-box" style="color:#b0d8a4;white-space:pre-wrap">${esc(nd.docstring)}</div></div>`:'') +
+      parentBtn;
+  }
+}
+
+// ── Busca (usa índice completo quando disponível) ─────────────────────────────
+document.getElementById('search').addEventListener('input', function() {
+  const q = this.value.trim().toLowerCase();
+  const box = document.getElementById('searchResults');
+  if (!q) { box.style.display = 'none'; return; }
+
+  const matches = [];
+  const idx = _fullIdx || _ovIdx;
+
+  if (idx) {
+    // Busca no índice completo — inclui variable, import e tudo do full graph
+    const entries = Object.values(idx.nodes);
+    for (const nd of entries) {
+      if (matches.length >= 25) break;
+      const lbl = (nd.label || '').toLowerCase();
+      const tp  = (nd.type  || '').toLowerCase();
+      const fp  = (nd.file_path || '').toLowerCase();
+      const sig = (nd.signature || '').toLowerCase();
+      const doc = (nd.docstring || '').toLowerCase();
+
+      let score = 0;
+      if (lbl === q)              score += 100;
+      else if (lbl.startsWith(q)) score += 60;
+      else if (lbl.includes(q))   score += 25;
+      if (tp.includes(q))         score += 10;
+      if (fp.includes(q))         score += 5;
+      if (sig.includes(q))        score += 8;
+      if (doc.includes(q))        score += 3;
+
+      if (score > 0) matches.push({...nd, _score: score});
+    }
+    matches.sort((a, b) => b._score - a._score);
+  } else if (graph) {
+    // Fallback: só o grafo do Sigma
+    graph.forEachNode((id, attrs) => {
+      if (matches.length >= 15) return;
+      const lbl = (attrs.label   || '').toLowerCase();
+      const tp  = (attrs.nodeType|| '').toLowerCase();
+      const fp  = (attrs.filePath|| '').toLowerCase();
+      if (lbl.includes(q) || tp.includes(q) || fp.includes(q))
+        matches.push({id, label: attrs.label, type: attrs.nodeType, file_path: attrs.filePath, _score: 1});
+    });
+  }
+
+  if (!matches.length) { box.style.display = 'none'; return; }
+
+  box.innerHTML = matches.slice(0, 15).map(m => {
+    const color = TYPE_COLORS[m.type] || TYPE_COLORS[m.nodeType] || '#888';
+    const inGraph = graph && graph.hasNode(m.id);
+    const dimStyle = inGraph ? '' : 'opacity:0.65';
+    return `<div class="search-result-item" style="${dimStyle}"
+      onclick="focusOrExpand('${esc(m.id)}');document.getElementById('searchResults').style.display='none';document.getElementById('search').value='${esc(m.label)}'">
+      <span class="filter-dot" style="background:${color}"></span>
+      <span>${esc(m.label)}</span>
+      <span style="margin-left:auto;font-size:10px;color:#8892b0">${m.type||m.nodeType||''}</span>
+    </div>`;
+  }).join('');
+  box.style.display = 'block';
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#search') && !e.target.closest('#searchResults'))
+    document.getElementById('searchResults').style.display = 'none';
+});
+</script>
+</body>
+</html>

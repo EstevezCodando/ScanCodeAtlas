@@ -1,0 +1,62 @@
+CODE ATLAS — LICENÇA DE USO PESSOAL COM AVISO DE MODIFICAÇÕES
+Versão 1.0 — 12 de outubro de 2026
+Identificador: LicenseRef-CodeAtlas-Personal-Use
+
+Copyright (c) 2026 J. Estevez Alvarez. Todos os direitos reservados,
+exceto pelas permissões expressamente concedidas abaixo.
+
+1. TITULAR E ESCOPO
+J. Estevez Alvarez é o titular dos direitos sobre o código original do Code
+Atlas de sua autoria. Esta licença aplica-se aos arquivos desta distribuição,
+exceto componentes de terceiros sujeitos a seus próprios termos. O repositório
+oficial é https://github.com/EstevezCodando/ScanCodeAtlas.
+
+2. USO PESSOAL
+É permitido baixar, instalar, executar, estudar e modificar o software para
+uso pessoal, privado e não comercial. É permitido manter cópias de segurança
+para essas finalidades. Não são concedidos direitos de exploração comercial,
+prestação de serviços, oferta como serviço, uso empresarial ou redistribuição.
+
+3. COMUNICAÇÃO OBRIGATÓRIA DE MODIFICAÇÕES
+Quem modificar o software deve comunicar as alterações ao titular antes de
+utilizar a versão modificada. A comunicação deve ser feita por uma issue em
+https://github.com/EstevezCodando/ScanCodeAtlas/issues, identificada como
+"Aviso de modificação", ou por outro canal aceito por escrito pelo titular.
+O aviso deve informar a versão de origem, a data, os arquivos ou módulos
+alterados, um resumo das mudanças e a finalidade de uso.
+Não é necessário publicar código privado, dados pessoais, credenciais ou
+segredos. Se o canal estiver indisponível, deve-se obter um canal alternativo
+aceito pelo titular antes de usar a versão modificada.
+A comunicação não equivale a autorização de uso comercial ou redistribuição.
+O titular pode dispensar esta comunicação em autorização escrita específica.
+
+4. REDISTRIBUIÇÃO E USO COMERCIAL
+Redistribuir o software ou versões modificadas, sublicenciar, vender, incluir
+em produtos distribuídos, disponibilizar como serviço ou utilizá-lo para fins
+comerciais exige autorização prévia e expressa, por escrito, do titular.
+Direitos mínimos de visualização e fork concedidos pelos termos da plataforma
+de hospedagem, e exceções previstas em lei, permanecem respeitados. Um fork
+não concede por si só direitos comerciais ou de distribuição fora desses termos.
+
+5. ATRIBUIÇÃO E ALTERAÇÕES
+Devem ser mantidos os avisos de autoria, esta licença e os avisos de terceiros.
+Versões modificadas devem indicar suas alterações e não podem ser apresentadas
+como versões oficiais sem autorização. Esta licença não transfere a titularidade
+do software nem concede direitos sobre marcas. A autoria de contribuições de
+terceiros não é transferida automaticamente ao titular do projeto.
+
+6. GARANTIAS E RESPONSABILIDADE
+O software é fornecido "no estado em que se encontra", sem garantia expressa
+ou implícita, na extensão permitida pela legislação aplicável. Seus relatórios
+são auxiliares e não certificam segurança, ausência de erros ou conformidade.
+Na extensão permitida em lei, o titular não responde por danos decorrentes do uso.
+
+7. DESCUMPRIMENTO
+O descumprimento destas condições encerra as permissões aqui concedidas.
+O interessado deverá interromper os usos não autorizados e contatar o titular.
+Permanecem os direitos e as exceções que não possam ser afastados por contrato.
+
+8. VERSÕES ANTERIORES E TERCEIROS
+Esta licença não revoga permissões válidas já concedidas em distribuições
+anteriores e não substitui as licenças de dependências ou código de terceiros.
+Autorizações adicionais devem ser obtidas por escrito com o titular.
